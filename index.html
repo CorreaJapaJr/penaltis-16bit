@@ -1,0 +1,732 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Pênalti 16-Bit — O Paredão</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    min-height: 100%;
+    background: #070a12;
+    background-image: radial-gradient(circle at 50% 30%, #16203a 0%, #070a12 70%);
+    color: #e8f0e8;
+    font-family: "Courier New", Courier, monospace;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+  }
+  #wrap {
+    position: relative;
+    width: min(calc(100vw - 16px), 960px);
+    aspect-ratio: 3 / 2;
+    max-height: calc(100vh - 16px);
+    border: 4px solid #2b3446;
+    box-shadow: 0 0 0 4px #0d111c, 0 18px 60px rgba(0,0,0,.75), inset 0 0 40px rgba(0,0,0,.4);
+    background: #0a1024;
+    touch-action: none;
+    overflow: hidden;
+  }
+  canvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+    image-rendering: crisp-edges;
+    image-rendering: pixelated;
+    touch-action: none;
+  }
+  /* linhas de CRT */
+  #wrap::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background: repeating-linear-gradient(
+      to bottom,
+      rgba(0,0,0,0) 0px,
+      rgba(0,0,0,0) 2px,
+      rgba(0,0,0,.16) 3px,
+      rgba(0,0,0,.16) 4px
+    );
+    mix-blend-mode: multiply;
+  }
+  #overlay {
+    position: absolute;
+    inset: 0;
+    z-index: 5;
+    display: none;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    background: rgba(4, 8, 16, .78);
+    padding: 4%;
+  }
+  #overlay.show { display: flex; }
+  .panel {
+    border: 3px solid #d9ff2b;
+    box-shadow: 6px 6px 0 #000, inset 0 0 0 3px #0b1220;
+    background: rgba(8, 16, 28, .94);
+    padding: 5% 6%;
+    max-width: 90%;
+  }
+  h1 {
+    margin: 0 0 3% 0;
+    font-size: clamp(18px, 4.4vw, 38px);
+    line-height: 1.15;
+    letter-spacing: 2px;
+    color: #f4f7f2;
+    text-shadow: 3px 3px 0 #16233a;
+  }
+  h1 span { color: #d9ff2b; }
+  #msg {
+    margin: 0 0 5% 0;
+    font-size: clamp(10px, 2vw, 15px);
+    line-height: 1.7;
+    color: #bfd0c4;
+  }
+  #msg b { color: #ffd45e; }
+  button {
+    font-family: inherit;
+    font-weight: bold;
+    font-size: clamp(11px, 2.2vw, 16px);
+    letter-spacing: 1px;
+    color: #0b1220;
+    background: #d9ff2b;
+    border: 3px solid #f4f7f2;
+    box-shadow: 4px 4px 0 #000;
+    padding: 10px 20px;
+    cursor: pointer;
+    touch-action: manipulation;
+  }
+  button:hover { background: #efffa0; }
+  button:active { transform: translate(2px,2px); box-shadow: 2px 2px 0 #000; }
+  .hint {
+    margin: 4% 0 0 0;
+    font-size: clamp(8px, 1.5vw, 11px);
+    color: #7f9188;
+    line-height: 1.6;
+  }
+  @media (max-aspect-ratio: 3/2) {
+    #wrap { width: 100vw; border-width: 2px; }
+  }
+</style>
+</head>
+<body>
+<div id="wrap">
+  <canvas id="game" width="480" height="320" aria-label="Minigame de cobrança de pênaltis"></canvas>
+  <div id="overlay" class="show">
+    <div class="panel">
+      <h1 id="title">PÊNALTI<br><span>16-BIT</span></h1>
+      <p id="msg">Cinco cobranças para derrubar o <b>Paredão</b>.<br>Mire nos cantos. Chute com força.</p>
+      <button id="btn">COMEÇAR</button>
+      <p class="hint">SEGURE até a barra chegar no MAX e solte: é a maior força.<br>MIRE NOS CANTOS — no meio o Paredão quase sempre defende.<br>MOUSE/TOQUE: apontar e segurar · TECLADO: setas + ESPAÇO</p>
+    </div>
+  </div>
+</div>
+
+<script>
+(function () {
+  'use strict';
+
+  // ---------------------------------------------------------------- constantes
+  var W = 480, H = 320;
+  var canvas = document.getElementById('game');
+  var ctx = canvas.getContext('2d');
+  ctx.imageSmoothingEnabled = false;
+
+  var overlay = document.getElementById('overlay');
+  var titleEl = document.getElementById('title');
+  var msgEl = document.getElementById('msg');
+  var btn = document.getElementById('btn');
+
+  // câmera em primeira pessoa (visão do batedor)
+  var CAM = { x: 0, y: 1.65, z: -4, f: 480, cy: 150 };
+  var GZ = 11, GH = 2.44, GW = 3.66; // distância, altura e largura do gol
+
+  function proj(x, y, z) {
+    var d = z - CAM.z;
+    return {
+      x: W / 2 + (x - CAM.x) * CAM.f / d,
+      y: CAM.cy - (y - CAM.y) * CAM.f / d,
+      s: CAM.f / d
+    };
+  }
+  function goalBox() {
+    return {
+      l: proj(-GW, 0, GZ).x,
+      r: proj(GW, 0, GZ).x,
+      t: proj(0, GH, GZ).y,
+      b: proj(0, 0, GZ).y
+    };
+  }
+  function lerp(a, b, t) { return a + (b - a) * t; }
+  function clamp(v, a, b) { return v < a ? a : (v > b ? b : v); }
+
+  var COL = {
+    sky: '#0a1024', stand: '#11182b', stand2: '#19223a',
+    grassA: '#2e7d35', grassB: '#367f3c', line: '#dfe9df',
+    white: '#f4f7f2', shade: '#98a49e', lime: '#d9ff2b',
+    limeDark: '#a6c917', skin: '#d69a6a', hair: '#2b1c12'
+  };
+
+  // ---------------------------------------------------------------- sprite da bola
+  var ballSprite = document.createElement('canvas');
+  ballSprite.width = ballSprite.height = 16;
+  (function () {
+    var b = ballSprite.getContext('2d');
+    b.imageSmoothingEnabled = false;
+    for (var y = 0; y < 16; y++) {
+      for (var x = 0; x < 16; x++) {
+        var dx = x - 7.5, dy = y - 7.5;
+        if (dx * dx + dy * dy <= 56) {
+          var c = '#f5f5ee';
+          if ((x < 5 && y < 5) || (x > 10 && y > 9) || (x > 6 && x < 10 && y > 3 && y < 7)) c = '#1c2226';
+          if (dx < -3 && dy < -2) c = '#ffffff';
+          b.fillStyle = c;
+          b.fillRect(x, y, 1, 1);
+        }
+      }
+    }
+  })();
+
+  // torcida pixelada (posições fixas via PRNG determinístico)
+  var seed = 1337;
+  function rnd() { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; }
+  var crowdColors = ['#c62828', '#1565c0', '#fbc02d', '#eceff1', '#2e7d32', '#8e24aa'];
+  var crowd = [];
+  for (var i = 0; i < 280; i++) {
+    crowd.push({
+      x: Math.floor(rnd() * W),
+      y: 14 + Math.floor(rnd() * 112),
+      c: crowdColors[Math.floor(rnd() * crowdColors.length)],
+      ph: rnd() * 6.28
+    });
+  }
+
+  // ---------------------------------------------------------------- áudio (Web Audio API)
+  var actx = null;
+  function initAudio() {
+    if (!actx) {
+      try { actx = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) { actx = null; }
+    }
+    if (actx && actx.state === 'suspended') actx.resume();
+  }
+  function tone(freq, dur, type, vol, slide, when) {
+    if (!actx) return;
+    var t0 = actx.currentTime + (when || 0);
+    var o = actx.createOscillator(), g = actx.createGain();
+    o.type = type || 'square';
+    o.frequency.setValueAtTime(freq, t0);
+    if (slide) o.frequency.exponentialRampToValueAtTime(Math.max(20, slide), t0 + dur);
+    g.gain.setValueAtTime(vol || 0.12, t0);
+    g.gain.exponentialRampToValueAtTime(0.0008, t0 + dur);
+    o.connect(g); g.connect(actx.destination);
+    o.start(t0); o.stop(t0 + dur + 0.02);
+  }
+  function noise(dur, vol, freq, q, when, type) {
+    if (!actx) return;
+    var t0 = actx.currentTime + (when || 0);
+    var len = Math.ceil(actx.sampleRate * dur);
+    var buf = actx.createBuffer(1, len, actx.sampleRate);
+    var d = buf.getChannelData(0);
+    for (var i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+    var src = actx.createBufferSource(); src.buffer = buf;
+    var f = actx.createBiquadFilter(); f.type = type || 'bandpass';
+    f.frequency.value = freq || 1000; f.Q.value = q || 0.8;
+    var g = actx.createGain();
+    g.gain.setValueAtTime(vol || 0.2, t0);
+    g.gain.exponentialRampToValueAtTime(0.001, t0 + dur);
+    src.connect(f); f.connect(g); g.connect(actx.destination);
+    src.start(t0); src.stop(t0 + dur + 0.02);
+  }
+  function sfxWhistle() {
+    if (!actx) return;
+    var t0 = actx.currentTime;
+    var o = actx.createOscillator(), g = actx.createGain();
+    var lfo = actx.createOscillator(), lg = actx.createGain();
+    o.type = 'sine'; o.frequency.value = 2350;
+    lfo.frequency.value = 20; lg.gain.value = 140;
+    lfo.connect(lg); lg.connect(o.frequency);
+    g.gain.setValueAtTime(0.001, t0);
+    g.gain.linearRampToValueAtTime(0.11, t0 + 0.04);
+    g.gain.setValueAtTime(0.11, t0 + 0.28);
+    g.gain.exponentialRampToValueAtTime(0.001, t0 + 0.42);
+    o.connect(g); g.connect(actx.destination);
+    o.start(t0); lfo.start(t0); o.stop(t0 + 0.45); lfo.stop(t0 + 0.45);
+  }
+  function sfxKick()  { tone(150, 0.13, 'triangle', 0.35, 55); noise(0.09, 0.22, 1400, 0.7, 0, 'lowpass'); }
+  function sfxSave()  { noise(0.16, 0.28, 900, 1.2); tone(240, 0.12, 'square', 0.14, 110); }
+  function sfxPost()  { tone(1180, 0.32, 'sine', 0.20); tone(1790, 0.26, 'sine', 0.10); noise(0.05, 0.10, 3000, 2); }
+  function sfxMiss()  { tone(190, 0.35, 'sawtooth', 0.10, 80); }
+  function sfxGoal()  {
+    var notes = [523, 659, 784, 1046, 1318];
+    for (var i = 0; i < notes.length; i++) tone(notes[i], 0.16, 'square', 0.12, null, i * 0.09);
+    noise(1.1, 0.16, 900, 0.6, 0.1, 'bandpass');
+    tone(392, 0.5, 'square', 0.08, null, 0.45);
+  }
+
+  // ---------------------------------------------------------------- estado do jogo
+  var mode = 'start'; // start | aim | charge | flight | between | over
+  var time = 0;
+  var shots = 0, goals = 0, saves = 0;
+  var power = 0, chargeT = 0;
+  var aim = { x: 0, y: 1.2 }, manual = false;
+  var kstate = 'idle';
+  var flight = null, betweenT = 0;
+  var banner = { text: '', color: '#fff', t: 0 };
+  var BALL_Y = H - 52, BALL_R = 21;
+
+  function showBanner(text, color) { banner.text = text; banner.color = color; banner.t = 1.25; }
+
+  function startGame() {
+    initAudio();
+    if (document.activeElement === btn) btn.blur(); // evita que ESPAÇO reative o botão
+    shots = 0; goals = 0; saves = 0;
+    power = 0; chargeT = 0;
+    aim.x = 0; aim.y = 1.2; manual = false;
+    kstate = 'idle'; flight = null; banner.t = 0;
+    mode = 'aim';
+    overlay.classList.remove('show');
+    sfxWhistle();
+  }
+  function showOver() {
+    var won = goals >= 3;
+    titleEl.innerHTML = won ? 'VOCÊ VENCEU<br><span>O PAREDÃO!</span>' : 'O PAREDÃO<br><span>FECHOU O GOL!</span>';
+    msgEl.innerHTML = '<b>' + goals + '</b> gols · <b>' + saves + '</b> defesas · <b>' + shots + '</b> cobranças<br>' +
+      (won ? 'A rede balançou. O gigante caiu!' : 'Tente os cantos superiores com mais força.');
+    btn.textContent = 'JOGAR NOVAMENTE';
+    overlay.classList.add('show');
+  }
+
+  // ---------------------------------------------------------------- resultado da cobrança
+  function computeOutcome(tx, ty, p) {
+    var pw = p / 100;
+    var keeper = tx > 0.7 ? 'right' : (tx < -0.7 ? 'left' : 'center');
+    var err = 0.18 + 0.38 * pw; // potência alta tende a deixar o goleiro na errada
+    if (Math.random() < err && keeper !== 'center') keeper = keeper === 'right' ? 'left' : 'right';
+    else if (keeper === 'center' && Math.abs(tx) > 1.6 && Math.random() < 0.4) keeper = tx > 0 ? 'right' : 'left';
+
+    var outX = GW - 0.10, outY = GH - 0.10;
+    if (Math.abs(tx) > outX + 0.22 || ty > outY + 0.22 || ty < 0) return { type: 'miss', keeper: keeper };
+    if (Math.abs(tx) > outX || ty > outY || ty < 0.08) return { type: 'post', keeper: keeper };
+
+    var kx = keeper === 'right' ? 1.7 : (keeper === 'left' ? -1.7 : 0);
+    var rx = (keeper === 'center' ? 1.20 : 1.05) + (1 - pw) * 0.14;
+    var ry = (keeper === 'center' ? 1.95 : 1.85) + (1 - pw) * 0.10;
+    var saved = Math.abs(tx - kx) < rx && ty < ry;
+
+    // foguete no ângulo: o Paredão ainda alcança, mas nem sempre
+    if (saved && pw > 0.70 && Math.abs(tx) > 2.1 && ty > 1.45 && Math.random() < 0.70) saved = false;
+    if (saved && Math.random() < 0.14 * pw) saved = false;
+
+    return { type: saved ? 'save' : 'goal', keeper: keeper };
+  }
+
+  function kick() {
+    if (mode !== 'charge') return;
+    var p = power;
+    var res = computeOutcome(aim.x, aim.y, p);
+    var to = proj(aim.x, aim.y, GZ);
+    flight = {
+      t: 0,
+      dur: 0.62 - 0.22 * (p / 100),
+      from: { x: W / 2, y: BALL_Y, r: BALL_R },
+      to: { x: to.x, y: to.y, r: 4.5 },
+      shadowTo: proj(aim.x, 0, GZ),
+      loft: (aim.y > 1.4 ? 6 : 2) + 8 * (p / 100),
+      res: res
+    };
+    mode = 'flight';
+    power = 0; chargeT = 0;
+    kstate = res.keeper;
+    sfxKick();
+  }
+
+  function finishShot() {
+    shots++;
+    var r = flight.res;
+    if (r.type === 'goal') {
+      goals++; showBanner('GOOOOOL!', '#d9ff2b'); sfxGoal();
+    } else if (r.type === 'save') {
+      saves++; showBanner('DEFENDA!', '#ff8f6b'); sfxSave();
+    } else if (r.type === 'post') {
+      showBanner('NA TRAVE!', '#ffd45e'); sfxPost();
+    } else {
+      showBanner('FORA!', '#ffd45e'); sfxMiss();
+    }
+    flight = null;
+    mode = 'between';
+    betweenT = 1.4;
+  }
+  function nextShot() {
+    if (shots >= 5) { mode = 'over'; showOver(); }
+    else { mode = 'aim'; manual = false; kstate = 'idle'; power = 0; }
+  }
+
+  // ---------------------------------------------------------------- atualização
+  function update(dt) {
+    time += dt;
+    if (mode === 'aim') {
+      if (!manual) {
+        aim.x = Math.sin(time * 1.15) * 2.45;
+        aim.y = 1.2 + Math.sin(time * 1.9 + 0.6) * 0.72;
+      }
+    }
+    if (mode === 'charge') {
+      chargeT += dt;
+      power = Math.min(100, chargeT / 0.8 * 100); // 100% em ~0.8s
+    }
+    if (mode === 'flight') {
+      flight.t += dt / flight.dur;
+      if (flight.t >= 1) finishShot();
+    }
+    if (mode === 'between') {
+      betweenT -= dt;
+      if (betweenT <= 0) nextShot();
+    }
+    if (banner.t > 0) banner.t -= dt;
+  }
+
+  // ---------------------------------------------------------------- desenho
+  function label(text, x, y, color, size) {
+    ctx.font = 'bold ' + size + 'px "Courier New", monospace';
+    ctx.textAlign = 'left'; ctx.textBaseline = 'top';
+    ctx.fillStyle = 'rgba(0,0,0,.75)'; ctx.fillText(text, x + 1, y + 1);
+    ctx.fillStyle = color; ctx.fillText(text, x, y);
+  }
+
+  function drawSkyAndStands() {
+    ctx.fillStyle = COL.sky; ctx.fillRect(0, 0, W, H);
+    ctx.fillStyle = COL.stand; ctx.fillRect(0, 0, W, 132);
+    for (var y = 0; y < 132; y += 16) {
+      ctx.fillStyle = y % 32 === 0 ? COL.stand2 : COL.stand;
+      ctx.fillRect(0, y, W, 12);
+    }
+    for (var i = 0; i < crowd.length; i++) {
+      var c = crowd[i];
+      var bob = Math.sin(time * 2.4 + c.ph) > 0.55 ? 1 : 0;
+      ctx.fillStyle = c.c;
+      ctx.fillRect(c.x, c.y - bob, 3, 3);
+    }
+    ctx.fillStyle = '#0a0f1c'; ctx.fillRect(0, 126, W, 6);
+    ctx.fillStyle = '#3a465e'; ctx.fillRect(0, 126, W, 1);
+  }
+
+  function drawBoards() {
+    var y0 = 132, y1 = 152, s = 8;
+    ctx.fillStyle = '#0d0d0d'; ctx.fillRect(0, y0, W, y1 - y0);
+    for (var y = y0; y < y1; y += s) {
+      for (var x = 0; x < W; x += s) {
+        if (((x / s | 0) + (y / s | 0)) % 2 === 0) {
+          ctx.fillStyle = '#e8e8e0'; ctx.fillRect(x, y, s, s);
+        }
+      }
+    }
+    var plaques = [[62, 'FUTELBO'], [178, '16 BIT'], [318, 'GO!']];
+    for (var i = 0; i < plaques.length; i++) {
+      ctx.fillStyle = 'rgba(8,14,26,.92)';
+      ctx.fillRect(plaques[i][0], y0 + 2, plaques[i][1].length * 6 + 8, 12);
+      label(plaques[i][1], plaques[i][0] + 4, y0 + 4, i === 1 ? '#d9ff2b' : '#f4f7f2', 8);
+    }
+  }
+
+  function drawField() {
+    ctx.fillStyle = COL.grassA; ctx.fillRect(0, 150, W, H - 150);
+    var z = 0.2, i = 0;
+    while (z < 90) {
+      var z2 = z + 0.6 + i * 0.28;
+      var yF = proj(0, 0, z2).y, yN = proj(0, 0, z).y;
+      if (yN > 150) {
+        ctx.fillStyle = (i % 2) ? COL.grassB : COL.grassA;
+        ctx.fillRect(0, Math.floor(yF), W, Math.ceil(yN - yF) + 1);
+      }
+      z = z2; i++;
+    }
+    // área do gol em perspectiva
+    var nearZ = 7.5;
+    var nl = proj(-5.5, 0, nearZ), nr = proj(5.5, 0, nearZ);
+    var gl = proj(-GW, 0, GZ), gr = proj(GW, 0, GZ);
+    ctx.strokeStyle = 'rgba(235,242,232,.72)'; ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(nl.x, nl.y); ctx.lineTo(nr.x, nr.y);
+    ctx.lineTo(gr.x, gr.y); ctx.moveTo(nl.x, nl.y); ctx.lineTo(gl.x, gl.y);
+    ctx.stroke();
+    // marca da cal e arco em destaque na parte inferior
+    ctx.strokeStyle = 'rgba(235,242,232,.8)'; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.ellipse(W / 2, 330, 88, 42, 0, Math.PI * 1.12, Math.PI * 1.88); ctx.stroke();
+    ctx.fillStyle = COL.line;
+    ctx.fillRect(W / 2 - 6, 284, 12, 4);
+    ctx.fillRect(W / 2 - 3, 287, 6, 2);
+  }
+
+  function drawGoal() {
+    var g = goalBox();
+    var gw = g.r - g.l, gh = g.b - g.t;
+    // sombra e fundo da rede
+    ctx.fillStyle = 'rgba(0,0,0,.28)'; ctx.fillRect(g.l - 3, g.t + 3, gw + 6, gh + 3);
+    ctx.fillStyle = '#0b201d'; ctx.fillRect(g.l, g.t, gw, gh);
+    // rede detalhada
+    ctx.strokeStyle = 'rgba(212,232,222,.30)'; ctx.lineWidth = 1;
+    ctx.beginPath();
+    for (var x = g.l; x <= g.r; x += 9) { ctx.moveTo(x + .5, g.t); ctx.lineTo(x + .5, g.b); }
+    for (var y = g.t; y <= g.b; y += 7) { ctx.moveTo(g.l, y + .5); ctx.lineTo(g.r, y + .5); }
+    ctx.stroke();
+    // redes laterais
+    ctx.fillStyle = 'rgba(8,30,26,.62)';
+    ctx.beginPath(); ctx.moveTo(g.l, g.t); ctx.lineTo(g.l - 11, g.t - 5); ctx.lineTo(g.l - 11, g.b - 3); ctx.lineTo(g.l, g.b); ctx.closePath(); ctx.fill();
+    ctx.beginPath(); ctx.moveTo(g.r, g.t); ctx.lineTo(g.r + 11, g.t - 5); ctx.lineTo(g.r + 11, g.b - 3); ctx.lineTo(g.r, g.b); ctx.closePath(); ctx.fill();
+    ctx.strokeStyle = 'rgba(212,232,222,.22)';
+    ctx.beginPath();
+    for (var k = 1; k < 5; k++) {
+      var f = k / 5;
+      ctx.moveTo(lerp(g.l, g.l - 11, f), lerp(g.t, g.t - 5, f));
+      ctx.lineTo(lerp(g.l, g.l - 11, f), lerp(g.b, g.b - 3, f));
+      ctx.moveTo(lerp(g.r, g.r + 11, f), lerp(g.t, g.t - 5, f));
+      ctx.lineTo(lerp(g.r, g.r + 11, f), lerp(g.b, g.b - 3, f));
+    }
+    ctx.stroke();
+    // trave e barra (com sombra para volume)
+    ctx.fillStyle = COL.shade;
+    ctx.fillRect(g.l - 2, g.t, 7, gh + 3); ctx.fillRect(g.r - 2, g.t, 7, gh + 3);
+    ctx.fillRect(g.l - 2, g.t - 2, gw + 7, 7);
+    ctx.fillStyle = COL.white;
+    ctx.fillRect(g.l - 3, g.t, 5, gh + 1); ctx.fillRect(g.r, g.t, 5, gh + 1);
+    ctx.fillRect(g.l - 3, g.t - 5, gw + 6, 5);
+  }
+
+  function drawKeeper() {
+    var g = goalBox();
+    var ppm = ghToMeters(g); // pixels por metro
+    var feet = g.b - 1;
+    var h = 2.04 * ppm; // 2,04 m de altura
+    var dx = 0, dy = 0, rot = 0;
+    if (kstate === 'left')  { dx = -1.55 * ppm; dy = -0.18 * h; rot = -0.85; }
+    if (kstate === 'right') { dx =  1.55 * ppm; dy = -0.18 * h; rot =  0.85; }
+    if (kstate === 'idle')  { dy = Math.sin(time * 4.2) * 1.6; }
+    if (kstate === 'center'){ dy = -3; }
+
+    ctx.save();
+    ctx.translate(Math.round(W / 2 + dx), Math.round(feet + dy));
+    if (rot) ctx.rotate(rot);
+
+    ctx.fillStyle = 'rgba(0,0,0,.3)'; ctx.fillRect(-13, 0, 26, 3);
+
+    // pernas / meias / chuteiras
+    ctx.fillStyle = '#20301c';
+    ctx.fillRect(-7, -0.46 * h, 5, 0.46 * h); ctx.fillRect(2, -0.46 * h, 5, 0.46 * h);
+    ctx.fillStyle = COL.lime;
+    ctx.fillRect(-7, -0.30 * h, 5, 3); ctx.fillRect(2, -0.30 * h, 5, 3);
+    ctx.fillStyle = '#141414';
+    ctx.fillRect(-9, -2, 8, 3); ctx.fillRect(1, -2, 8, 3);
+
+    // calção e camisa verde-limão
+    ctx.fillStyle = COL.limeDark; ctx.fillRect(-9, -0.56 * h, 18, 0.13 * h);
+    ctx.fillStyle = COL.lime;     ctx.fillRect(-9, -0.84 * h, 18, 0.29 * h);
+    ctx.fillStyle = COL.white;    ctx.fillRect(-9, -0.72 * h, 18, 2);
+    label('1', -2, -0.68 * h, '#1d2a12', 7);
+
+    // braços e luvas brancas
+    var armY = -0.78 * h, armL = 0.22 * h, armR = 0.22 * h;
+    if (kstate === 'left')   { armY = -0.88 * h; armL = 0.42 * h; armR = 0.12 * h; }
+    if (kstate === 'right')  { armY = -0.88 * h; armL = 0.12 * h; armR = 0.42 * h; }
+    if (kstate === 'center') { armY = -1.02 * h; armL = 0.28 * h; armR = 0.28 * h; }
+    ctx.fillStyle = COL.lime;
+    ctx.fillRect(-9 - armL, armY, armL + 9, 5);
+    ctx.fillRect(0, armY, armR + 9, 5);
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(-13 - armL, armY - 2, 7, 9);
+    ctx.fillRect(8 + armR, armY - 2, 7, 9);
+
+    // cabeça, cabelo, olhos
+    ctx.fillStyle = COL.skin; ctx.fillRect(-5, -1.005 * h, 10, 0.18 * h);
+    ctx.fillStyle = COL.hair; ctx.fillRect(-6, -1.025 * h, 12, 4); ctx.fillRect(-6, -1.025 * h, 2, 7); ctx.fillRect(4, -1.025 * h, 2, 7);
+    ctx.fillStyle = '#222'; ctx.fillRect(-2, -0.93 * h, 2, 2); ctx.fillRect(1, -0.93 * h, 2, 2);
+    ctx.restore();
+  }
+  function ghToMeters(g) { return (g.b - g.t) / GH; }
+
+  function drawAim() {
+    if (mode === 'start' || mode === 'over') return;
+    var p = proj(aim.x, aim.y, GZ);
+    var x = Math.round(p.x), y = Math.round(p.y);
+    var on = Math.sin(time * 9) > -0.2;
+    var c = on ? '#d9ff2b' : '#ffffff';
+    ctx.strokeStyle = c; ctx.lineWidth = 1;
+    ctx.strokeRect(x - 8, y - 8, 16, 16);
+    ctx.fillStyle = c;
+    ctx.fillRect(x - 1, y - 6, 2, 12); ctx.fillRect(x - 6, y - 1, 12, 2);
+    ctx.fillRect(x - 11, y - 11, 5, 2); ctx.fillRect(x - 11, y - 11, 2, 5);
+    ctx.fillRect(x + 7, y - 11, 5, 2); ctx.fillRect(x + 10, y - 11, 2, 5);
+    ctx.fillRect(x - 11, y + 10, 5, 2); ctx.fillRect(x - 11, y + 7, 2, 5);
+    ctx.fillRect(x + 7, y + 10, 5, 2); ctx.fillRect(x + 10, y + 7, 2, 5);
+  }
+
+  function drawBallAndShadow() {
+    var bx = W / 2, by = BALL_Y, r = BALL_R;
+    var sx = W / 2, sy = BALL_Y + 17, sr = 11;
+    if (flight) {
+      var t = clamp(flight.t, 0, 1);
+      var e = 1 - (1 - t) * (1 - t);
+      bx = lerp(flight.from.x, flight.to.x, e);
+      by = lerp(flight.from.y, flight.to.y, t) - Math.sin(Math.PI * t) * flight.loft;
+      r = flight.from.r / (1 + 3.6 * t); // perspectiva: encolha ao se afastar
+      sx = lerp(W / 2, flight.shadowTo.x, e);
+      sy = lerp(BALL_Y + 17, flight.shadowTo.y, t);
+      sr = 11 / (1 + 2.4 * t);
+    }
+    ctx.save();
+    ctx.globalAlpha = 0.38; ctx.fillStyle = '#000';
+    ctx.beginPath();
+    ctx.ellipse(Math.round(sx), Math.round(sy), Math.max(2, sr), Math.max(1, sr * 0.35), 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+    var size = Math.max(5, Math.round(r * 2));
+    ctx.drawImage(ballSprite, Math.round(bx - size / 2), Math.round(by - size / 2), size, size);
+  }
+
+  function drawKicker() {
+    var ox = 0;
+    if (mode === 'charge') ox = -Math.min(power, 100) * 0.16;
+    if (mode === 'flight') ox = 14;
+    ctx.fillStyle = '#2b2b3a'; ctx.fillRect(W / 2 - 5 + ox, H - 16, 13, 18);
+    ctx.fillStyle = '#15151c'; ctx.fillRect(W / 2 - 11 + ox, H - 12, 22, 9);
+    ctx.fillStyle = COL.lime;  ctx.fillRect(W / 2 - 8 + ox, H - 9, 5, 2);
+  }
+
+  function drawPower() {
+    var bw = 220, bh = 10, bx = (W - bw) / 2, by = H - 19;
+    ctx.fillStyle = 'rgba(0,0,0,.72)'; ctx.fillRect(bx - 2, by - 2, bw + 4, bh + 4);
+    ctx.fillStyle = '#202832'; ctx.fillRect(bx, by, bw, bh);
+    var p = power / 100;
+    for (var i = 0; i < 22; i++) {
+      if (i / 22 < p) {
+        ctx.fillStyle = i < 11 ? '#57d35a' : (i < 18 ? '#f3d33b' : '#ef5b4c');
+        ctx.fillRect(bx + i * (bw / 22) + 1, by + 1, bw / 22 - 2, bh - 2);
+      }
+    }
+    label('FORÇA ' + Math.round(power) + '%', bx, by - 11, '#dfe8df', 7);
+    if (power >= 100) label('MAX!', bx + bw + 5, by - 2, '#ff5b4c', 9);
+  }
+
+  function drawHUD() {
+    ctx.fillStyle = 'rgba(5,10,20,.86)'; ctx.fillRect(0, 0, W, 35);
+    ctx.fillStyle = COL.lime; ctx.fillRect(0, 34, W, 2);
+    var items = [
+      ['GOLS', goals, '#d9ff2b'],
+      ['DEFESAS', saves, '#ff8f6b'],
+      ['CHUTES RESTANTES', Math.max(0, 5 - shots), '#7fd7ff']
+    ];
+    for (var i = 0; i < 3; i++) {
+      var x = 6 + i * 156;
+      ctx.strokeStyle = '#3b4759'; ctx.lineWidth = 1;
+      ctx.strokeRect(x + .5, 4.5, 150, 26);
+      label(items[i][0], x + 7, 7, '#9fb0a6', 7);
+      label(String(items[i][1]).padStart(2, '0'), x + 7, 16, items[i][2], 13);
+    }
+    if (mode === 'aim' || mode === 'charge') {
+      var ax = Math.abs(aim.x), tip, tipColor;
+      if (ax < 1.0) {
+        tip = 'DICA: no meio o Paredão pega. Mire nos cantos!'; tipColor = '#ffd45e';
+      } else if (ax > 2.3 && aim.y > 1.35) {
+        tip = 'Canto alto! Solte com a barra no MAX.'; tipColor = '#d9ff2b';
+      } else if (aim.y < 0.45) {
+        tip = 'Rasteiro: precisa de força e canto bem aberto.'; tipColor = '#ffd45e';
+      } else {
+        tip = 'Boa colocação. Segure para carregar a força.'; tipColor = '#bfd0c4';
+      }
+      label(tip, 8, 40, tipColor, 8);
+    }
+  }
+
+  function drawBanner() {
+    if (banner.t <= 0) return;
+    ctx.save();
+    ctx.globalAlpha = Math.min(1, banner.t * 2.2);
+    ctx.font = 'bold 22px "Courier New", monospace';
+    ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic';
+    ctx.fillStyle = '#000'; ctx.fillText(banner.text, W / 2 + 3, 97);
+    ctx.fillStyle = banner.color; ctx.fillText(banner.text, W / 2, 94);
+    ctx.restore();
+  }
+
+  function render() {
+    drawSkyAndStands();
+    drawBoards();
+    drawField();
+    drawGoal();
+    drawKeeper();
+    drawAim();
+    drawBallAndShadow();
+    drawKicker();
+    drawPower();
+    drawHUD();
+    drawBanner();
+  }
+
+  // ---------------------------------------------------------------- entrada
+  function toCanvas(e) {
+    var r = canvas.getBoundingClientRect();
+    return { x: (e.clientX - r.left) / r.width * W, y: (e.clientY - r.top) / r.height * H };
+  }
+  function setAimFromScreen(sx, sy) {
+    var d = GZ - CAM.z;
+    var wx = (sx - W / 2) * d / CAM.f;
+    var wy = CAM.y + (CAM.cy - sy) * d / CAM.f;
+    aim.x = clamp(wx, -3.80, 3.80);
+    aim.y = clamp(wy, 0.05, 2.55);
+  }
+
+  canvas.addEventListener('pointermove', function (e) {
+    if (mode === 'aim' || mode === 'charge') {
+      var p = toCanvas(e); setAimFromScreen(p.x, p.y); manual = true;
+    }
+  });
+  canvas.addEventListener('pointerdown', function (e) {
+    e.preventDefault();
+    initAudio();
+    if (mode === 'aim') {
+      var p = toCanvas(e); setAimFromScreen(p.x, p.y); manual = true;
+      power = 0; chargeT = 0; mode = 'charge';
+    }
+  });
+  window.addEventListener('pointerup', function () { if (mode === 'charge') kick(); });
+  window.addEventListener('pointercancel', function () { if (mode === 'charge') kick(); });
+
+  window.addEventListener('keydown', function (e) {
+    if (e.code === 'Space') {
+      e.preventDefault(); initAudio();
+      if (mode === 'start' || mode === 'over') startGame();
+      else if (mode === 'aim') { power = 0; chargeT = 0; mode = 'charge'; }
+    }
+    if (e.key === 'ArrowLeft')  { manual = true; aim.x = clamp(aim.x - 0.22, -3.80, 3.80); e.preventDefault(); }
+    if (e.key === 'ArrowRight') { manual = true; aim.x = clamp(aim.x + 0.22, -3.80, 3.80); e.preventDefault(); }
+    if (e.key === 'ArrowUp')    { manual = true; aim.y = clamp(aim.y + 0.16, 0.05, 2.55); e.preventDefault(); }
+    if (e.key === 'ArrowDown')  { manual = true; aim.y = clamp(aim.y - 0.16, 0.05, 2.55); e.preventDefault(); }
+    if (e.key === 'Enter' && (mode === 'start' || mode === 'over')) startGame();
+  });
+  window.addEventListener('keyup', function (e) {
+    if (e.code === 'Space') { e.preventDefault(); if (mode === 'charge') kick(); }
+  });
+
+  btn.addEventListener('click', function () { startGame(); });
+  overlay.addEventListener('pointerdown', function (e) {
+    if (e.target === btn) return;
+    if (mode === 'start' || mode === 'over') startGame();
+  });
+
+  // ---------------------------------------------------------------- loop principal
+  var last = performance.now();
+  function loop(now) {
+    var dt = Math.min(0.05, (now - last) / 1000);
+    last = now;
+    update(dt);
+    render();
+    requestAnimationFrame(loop);
+  }
+  requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>
