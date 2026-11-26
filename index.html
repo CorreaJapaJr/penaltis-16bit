@@ -168,6 +168,22 @@
     box-shadow: 3px 3px 0 #000;
   }
   #setup .ghost:hover { background: #24314a; }
+  @media (max-width: 520px) {
+    #overlay .panel { padding: 3% 4%; }
+    h1 { font-size: 15px; margin-bottom: 2%; }
+    #msg { font-size: 8px; margin-bottom: 3%; line-height: 1.4; }
+    #overlay button { padding: 6px 12px; font-size: 11px; }
+    .hint { font-size: 7px; line-height: 1.35; margin-top: 2%; }
+    #setup { padding: 2%; }
+    #setup .panel { padding: 3% 4%; max-height: 96%; overflow-y: auto; }
+    #setup h2 { font-size: 13px; margin-bottom: 3%; }
+    .field { margin-bottom: 3%; }
+    .field > .label { font-size: 8px; margin-bottom: 2%; }
+    .options { gap: 3px; }
+    #setup .opt { padding: 4px 7px; font-size: 9px; border-width: 1px; box-shadow: 2px 2px 0 #000; }
+    #setupHint { font-size: 8px; line-height: 1.35; margin-bottom: 3%; min-height: 0; }
+    #setupActions button { padding: 5px 9px; font-size: 10px; border-width: 2px; }
+  }
   @media (max-aspect-ratio: 3/2) {
     #wrap { width: 100vw; border-width: 2px; }
   }
@@ -181,7 +197,7 @@
       <h1 id="title">PÊNALTI<br><span>16-BIT</span></h1>
       <p id="msg">Escolha quantas cobranças e a dificuldade para derrubar o <b>Paredão</b>.<br>Mire nos cantos. Chute com força.</p>
       <button id="btn">COMEÇAR</button>
-      <p class="hint">SEGURE até a barra chegar no MAX e solte: é a maior força.<br>MIRE NOS CANTOS — no meio o Paredão quase sempre defende.<br>MOUSE/TOQUE: apontar e segurar · TECLADO: setas + ESPAÇO</p>
+      <p class="hint">NO CELULAR: arraste para mirar, segure para carregar e solte para chutar.<br>SEGURE até a barra chegar no MAX: é a maior força.<br>MIRE NOS CANTOS — no meio o Paredão quase sempre defende.<br>NO PC: mouse para mirar · setas + ESPAÇO para chutar</p>
     </div>
   </div>
   <div id="setup" aria-hidden="true">
