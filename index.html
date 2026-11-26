@@ -108,6 +108,66 @@
     color: #7f9188;
     line-height: 1.6;
   }
+  /* modal de configuração */
+  #setup {
+    position: absolute;
+    inset: 0;
+    z-index: 7;
+    display: none;
+    align-items: center;
+    justify-content: center;
+    background: rgba(4, 8, 16, .9);
+    padding: 3%;
+  }
+  #setup.show { display: flex; }
+  #setup .panel { width: min(410px, 94%); padding: 4% 5%; }
+  #setup h2 {
+    margin: 0 0 4% 0;
+    font-size: clamp(14px, 3vw, 24px);
+    line-height: 1.15;
+    letter-spacing: 1px;
+    color: #f4f7f2;
+    text-shadow: 2px 2px 0 #16233a;
+  }
+  #setup h2 span { color: #d9ff2b; }
+  .field { margin: 0 0 5% 0; text-align: left; }
+  .field > .label {
+    margin: 0 0 3% 0;
+    font-size: clamp(8px, 1.6vw, 11px);
+    letter-spacing: 1px;
+    color: #9fb0a6;
+  }
+  .options { display: flex; flex-wrap: wrap; gap: 5px; justify-content: center; }
+  #setup .opt {
+    padding: 6px 10px;
+    font-size: clamp(9px, 1.8vw, 12px);
+    letter-spacing: 0;
+    color: #bfd0c4;
+    background: #121c2f;
+    border: 2px solid #3b4759;
+    box-shadow: 3px 3px 0 #000;
+  }
+  #setup .opt:hover { background: #1d2a44; }
+  #setup .opt.active {
+    color: #0b1220;
+    background: #d9ff2b;
+    border-color: #f4f7f2;
+  }
+  #setupHint {
+    margin: 0 0 5% 0;
+    font-size: clamp(8px, 1.5vw, 11px);
+    line-height: 1.5;
+    color: #bfd0c4;
+    min-height: 2.6em;
+  }
+  #setupActions { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; }
+  #setup .ghost {
+    color: #bfd0c4;
+    background: #1a2436;
+    border-color: #56657a;
+    box-shadow: 3px 3px 0 #000;
+  }
+  #setup .ghost:hover { background: #24314a; }
   @media (max-aspect-ratio: 3/2) {
     #wrap { width: 100vw; border-width: 2px; }
   }
@@ -119,9 +179,37 @@
   <div id="overlay" class="show">
     <div class="panel">
       <h1 id="title">PÊNALTI<br><span>16-BIT</span></h1>
-      <p id="msg">Cinco cobranças para derrubar o <b>Paredão</b>.<br>Mire nos cantos. Chute com força.</p>
+      <p id="msg">Escolha quantas cobranças e a dificuldade para derrubar o <b>Paredão</b>.<br>Mire nos cantos. Chute com força.</p>
       <button id="btn">COMEÇAR</button>
       <p class="hint">SEGURE até a barra chegar no MAX e solte: é a maior força.<br>MIRE NOS CANTOS — no meio o Paredão quase sempre defende.<br>MOUSE/TOQUE: apontar e segurar · TECLADO: setas + ESPAÇO</p>
+    </div>
+  </div>
+  <div id="setup" aria-hidden="true">
+    <div class="panel">
+      <h2>PAREDÃO<br><span>COMO VAI SER?</span></h2>
+      <div class="field">
+        <p class="label">QUANTOS PÊNALTIS?</p>
+        <div class="options" id="shotOptions">
+          <button class="opt" data-shots="3">3</button>
+          <button class="opt" data-shots="5">5</button>
+          <button class="opt" data-shots="7">7</button>
+          <button class="opt" data-shots="10">10</button>
+        </div>
+      </div>
+      <div class="field">
+        <p class="label">DIFICULDADE</p>
+        <div class="options" id="diffOptions">
+          <button class="opt" data-diff="easy">FÁCIL</button>
+          <button class="opt" data-diff="normal">MÉDIO</button>
+          <button class="opt" data-diff="hard">DIFÍCIL</button>
+          <button class="opt" data-diff="insane">PAREDÃO</button>
+        </div>
+      </div>
+      <p id="setupHint"></p>
+      <div id="setupActions">
+        <button id="setupStart">BATER PÊNALTIS</button>
+        <button id="setupCancel" class="ghost">VOLTAR</button>
+      </div>
     </div>
   </div>
 </div>
@@ -140,6 +228,12 @@
   var titleEl = document.getElementById('title');
   var msgEl = document.getElementById('msg');
   var btn = document.getElementById('btn');
+  var setup = document.getElementById('setup');
+  var setupHint = document.getElementById('setupHint');
+  var shotOptions = document.getElementById('shotOptions');
+  var diffOptions = document.getElementById('diffOptions');
+  var setupStart = document.getElementById('setupStart');
+  var setupCancel = document.getElementById('setupCancel');
 
   // câmera em primeira pessoa (visão do batedor)
   var CAM = { x: 0, y: 1.65, z: -4, f: 480, cy: 150 };
@@ -278,11 +372,69 @@
   var banner = { text: '', color: '#fff', t: 0 };
   var BALL_Y = H - 52, BALL_R = 21;
 
+  // configuração escolhida no modal
+  var SHOT_OPTIONS = [3, 5, 7, 10];
+  var DIFFS = {
+    easy:   { label: 'FÁCIL',   err: 1.55, reach: 0.82, center: 1.10, escape: 1.30, desc: 'O Paredão erra mais e chega menos. Bom para aquecer.' },
+    normal: { label: 'MÉDIO',   err: 1.00, reach: 1.00, center: 1.00, escape: 1.00, desc: 'O clássico: defesas sólidas, mas dá pra enganar.' },
+    hard:   { label: 'DIFÍCIL', err: 0.65, reach: 1.14, center: 1.10, escape: 0.55, desc: 'Ele lê mais o chute e quase sempre alcança.' },
+    insane: { label: 'PAREDÃO', err: 0.30, reach: 1.28, center: 1.22, escape: 0.18, desc: 'Só cantos perfeitos e força máxima passam.' }
+  };
+  var shotsTotal = 5;
+  var selShots = 5;
+  var diffKey = 'normal';
+  var selDiff = 'normal';
+
+  function neededGoals() { return Math.floor(shotsTotal / 2) + 1; }
+  function isSetupOpen() { return setup.classList.contains('show'); }
+
+  function loadPrefs() {
+    try {
+      var p = JSON.parse(localStorage.getItem('penalti16bit_prefs') || '{}');
+      if (SHOT_OPTIONS.indexOf(p.shots) >= 0) { shotsTotal = selShots = p.shots; }
+      if (DIFFS[p.diff]) { diffKey = selDiff = p.diff; }
+    } catch (e) {}
+  }
+  function savePrefs() {
+    try { localStorage.setItem('penalti16bit_prefs', JSON.stringify({ shots: selShots, diff: selDiff })); } catch (e) {}
+  }
+  function syncSetupUI() {
+    var shotBtns = shotOptions.querySelectorAll('.opt');
+    var diffBtns = diffOptions.querySelectorAll('.opt');
+    var i;
+    for (i = 0; i < shotBtns.length; i++) {
+      shotBtns[i].classList.toggle('active', Number(shotBtns[i].getAttribute('data-shots')) === selShots);
+    }
+    for (i = 0; i < diffBtns.length; i++) {
+      diffBtns[i].classList.toggle('active', diffBtns[i].getAttribute('data-diff') === selDiff);
+    }
+    setupHint.textContent = 'Vencer: ' + (Math.floor(selShots / 2) + 1) + ' gols em ' + selShots + ' cobranças. ' + DIFFS[selDiff].desc;
+  }
+  function openSetup() {
+    syncSetupUI();
+    setup.classList.add('show');
+    setup.setAttribute('aria-hidden', 'false');
+    if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+  }
+  function closeSetup() {
+    setup.classList.remove('show');
+    setup.setAttribute('aria-hidden', 'true');
+  }
+  function confirmSetup() {
+    shotsTotal = selShots;
+    diffKey = selDiff;
+    savePrefs();
+    closeSetup();
+    startGame();
+  }
+  loadPrefs();
+
   function showBanner(text, color) { banner.text = text; banner.color = color; banner.t = 1.25; }
 
   function startGame() {
+    closeSetup();
     initAudio();
-    if (document.activeElement === btn) btn.blur(); // evita que ESPAÇO reative o botão
+    if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); // evita ESPAÇO reativar botões
     shots = 0; goals = 0; saves = 0;
     power = 0; chargeT = 0;
     aim.x = 0; aim.y = 1.2; manual = false;
@@ -292,9 +444,11 @@
     sfxWhistle();
   }
   function showOver() {
-    var won = goals >= 3;
+    var need = neededGoals();
+    var won = goals >= need;
     titleEl.innerHTML = won ? 'VOCÊ VENCEU<br><span>O PAREDÃO!</span>' : 'O PAREDÃO<br><span>FECHOU O GOL!</span>';
     msgEl.innerHTML = '<b>' + goals + '</b> gols · <b>' + saves + '</b> defesas · <b>' + shots + '</b> cobranças<br>' +
+      'Dificuldade: <b>' + DIFFS[diffKey].label + '</b> · precisava de <b>' + need + '</b> gols<br>' +
       (won ? 'A rede balançou. O gigante caiu!' : 'Tente os cantos superiores com mais força.');
     btn.textContent = 'JOGAR NOVAMENTE';
     overlay.classList.add('show');
@@ -303,23 +457,25 @@
   // ---------------------------------------------------------------- resultado da cobrança
   function computeOutcome(tx, ty, p) {
     var pw = p / 100;
+    var d = DIFFS[diffKey];
     var keeper = tx > 0.7 ? 'right' : (tx < -0.7 ? 'left' : 'center');
-    var err = 0.18 + 0.38 * pw; // potência alta tende a deixar o goleiro na errada
+    var err = (0.18 + 0.38 * pw) * d.err; // potência alta tende a deixar o goleiro na errada
     if (Math.random() < err && keeper !== 'center') keeper = keeper === 'right' ? 'left' : 'right';
-    else if (keeper === 'center' && Math.abs(tx) > 1.6 && Math.random() < 0.4) keeper = tx > 0 ? 'right' : 'left';
+    else if (keeper === 'center' && Math.abs(tx) > 1.6 && Math.random() < 0.4 * d.err) keeper = tx > 0 ? 'right' : 'left';
 
     var outX = GW - 0.10, outY = GH - 0.10;
     if (Math.abs(tx) > outX + 0.22 || ty > outY + 0.22 || ty < 0) return { type: 'miss', keeper: keeper };
     if (Math.abs(tx) > outX || ty > outY || ty < 0.08) return { type: 'post', keeper: keeper };
 
     var kx = keeper === 'right' ? 1.7 : (keeper === 'left' ? -1.7 : 0);
-    var rx = (keeper === 'center' ? 1.20 : 1.05) + (1 - pw) * 0.14;
-    var ry = (keeper === 'center' ? 1.95 : 1.85) + (1 - pw) * 0.10;
+    var reach = d.reach * (keeper === 'center' ? d.center : 1);
+    var rx = ((keeper === 'center' ? 1.20 : 1.05) + (1 - pw) * 0.14) * reach;
+    var ry = ((keeper === 'center' ? 1.95 : 1.85) + (1 - pw) * 0.10) * reach;
     var saved = Math.abs(tx - kx) < rx && ty < ry;
 
     // foguete no ângulo: o Paredão ainda alcança, mas nem sempre
-    if (saved && pw > 0.70 && Math.abs(tx) > 2.1 && ty > 1.45 && Math.random() < 0.70) saved = false;
-    if (saved && Math.random() < 0.14 * pw) saved = false;
+    if (saved && pw > 0.70 && Math.abs(tx) > 2.1 && ty > 1.45 && Math.random() < Math.min(0.96, 0.70 * d.escape)) saved = false;
+    if (saved && Math.random() < 0.14 * pw * d.escape) saved = false;
 
     return { type: saved ? 'save' : 'goal', keeper: keeper };
   }
@@ -361,7 +517,7 @@
     betweenT = 1.4;
   }
   function nextShot() {
-    if (shots >= 5) { mode = 'over'; showOver(); }
+    if (shots >= shotsTotal) { mode = 'over'; showOver(); }
     else { mode = 'aim'; manual = false; kstate = 'idle'; power = 0; }
   }
 
@@ -616,7 +772,7 @@
     var items = [
       ['GOLS', goals, '#d9ff2b'],
       ['DEFESAS', saves, '#ff8f6b'],
-      ['CHUTES RESTANTES', Math.max(0, 5 - shots), '#7fd7ff']
+      ['CHUTES RESTANTES', Math.max(0, shotsTotal - shots), '#7fd7ff']
     ];
     for (var i = 0; i < 3; i++) {
       var x = 6 + i * 156;
@@ -695,25 +851,47 @@
   window.addEventListener('pointercancel', function () { if (mode === 'charge') kick(); });
 
   window.addEventListener('keydown', function (e) {
+    if (isSetupOpen()) {
+      if (e.code === 'Space' || e.key === 'Enter') { e.preventDefault(); confirmSetup(); }
+      else if (e.key === 'Escape') { e.preventDefault(); closeSetup(); }
+      return;
+    }
     if (e.code === 'Space') {
       e.preventDefault(); initAudio();
-      if (mode === 'start' || mode === 'over') startGame();
+      if (mode === 'start' || mode === 'over') openSetup();
       else if (mode === 'aim') { power = 0; chargeT = 0; mode = 'charge'; }
     }
     if (e.key === 'ArrowLeft')  { manual = true; aim.x = clamp(aim.x - 0.22, -3.80, 3.80); e.preventDefault(); }
     if (e.key === 'ArrowRight') { manual = true; aim.x = clamp(aim.x + 0.22, -3.80, 3.80); e.preventDefault(); }
     if (e.key === 'ArrowUp')    { manual = true; aim.y = clamp(aim.y + 0.16, 0.05, 2.55); e.preventDefault(); }
     if (e.key === 'ArrowDown')  { manual = true; aim.y = clamp(aim.y - 0.16, 0.05, 2.55); e.preventDefault(); }
-    if (e.key === 'Enter' && (mode === 'start' || mode === 'over')) startGame();
+    if (e.key === 'Enter' && (mode === 'start' || mode === 'over')) openSetup();
   });
   window.addEventListener('keyup', function (e) {
     if (e.code === 'Space') { e.preventDefault(); if (mode === 'charge') kick(); }
   });
 
-  btn.addEventListener('click', function () { startGame(); });
+  shotOptions.addEventListener('click', function (e) {
+    var b = e.target.closest ? e.target.closest('.opt') : null;
+    if (!b || !shotOptions.contains(b)) return;
+    selShots = Number(b.getAttribute('data-shots'));
+    initAudio(); tone(760, 0.05, 'square', 0.06);
+    syncSetupUI();
+  });
+  diffOptions.addEventListener('click', function (e) {
+    var b = e.target.closest ? e.target.closest('.opt') : null;
+    if (!b || !diffOptions.contains(b)) return;
+    selDiff = b.getAttribute('data-diff');
+    initAudio(); tone(920, 0.05, 'square', 0.06);
+    syncSetupUI();
+  });
+  setupStart.addEventListener('click', confirmSetup);
+  setupCancel.addEventListener('click', closeSetup);
+
+  btn.addEventListener('click', openSetup);
   overlay.addEventListener('pointerdown', function (e) {
     if (e.target === btn) return;
-    if (mode === 'start' || mode === 'over') startGame();
+    if (mode === 'start' || mode === 'over') openSetup();
   });
 
   // ---------------------------------------------------------------- loop principal
